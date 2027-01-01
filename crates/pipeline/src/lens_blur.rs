@@ -184,9 +184,15 @@ pub fn key(s: &DevelopSettings, limit: usize) -> String {
         k = format!("{:?}", (&s.lens_blur, s.lens_blur.focus_area(s.crop_center())));
     }
     let mut exposure = false;
+    let mut by_depth = false;
     for m in focus_mask(s).filter(|_| active(s)).into_iter().chain(blurring_masks(s, limit)) {
         k.push_str(&format!("|{m:?}"));
         exposure |= masks::reads(m).1;
+        by_depth |= m.components.iter().any(|c| matches!(c.shape, MaskShape::DepthRange { .. }));
+    }
+    // a depth range among them also reads the photo's depth map
+    if let Some(map) = s.depth_map.as_ref().filter(|_| by_depth) {
+        k.push_str(&format!("|{}|{:?}|{}", map.side, map.rect, crate::hash_of(&map.data)));
     }
     // An exposure drag keeps the blurred image unless a focus or blur mask reads exposure (#5346).
     if exposure {

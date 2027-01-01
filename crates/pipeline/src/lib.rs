@@ -867,6 +867,7 @@ fn plan_with<'a>(
     let glow_key = glow_context.filter(|_| glow_proxy).map(|key| hash_of((key, nr, detail_scale.to_bits(), local::joint_colour_nr(s))));
     let noise_key = hash_of((pre_nr_base, [d.nr_luminance, d.nr_detail, d.nr_contrast].map(f64::to_bits), detail_scale.to_bits()));
     let black_key = hash_of((pre_nr_base, detail_scale.to_bits()));
+    let mattes = masks::with_depth(info.mattes.as_ref(), s);
     let mut plan = Plan {
         settings,
         profile_look_applied,
@@ -888,7 +889,7 @@ fn plan_with<'a>(
         haze,
         hs_range,
         keep,
-        mattes: info.mattes.clone(),
+        mattes,
         full,
         lr_tone,
         frame_context: None,

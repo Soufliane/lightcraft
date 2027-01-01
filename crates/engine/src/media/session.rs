@@ -37,7 +37,7 @@ fn salt_depth_range(k: &mut Hasher128, settings: &DevelopSettings) {
         .masks
         .iter()
         .filter(|m| m.visible)
-        .any(|m| m.components.iter().enumerate().any(|(i, c)| c.invert && !lightcraft_pipeline::masks::component_inverts(c, i == 0)))
+        .any(|m| m.components.iter().enumerate().any(|(i, c)| c.invert && !lightcraft_pipeline::masks::component_inverts(c, i == 0, false)))
     {
         k.str("depth-range-inversion");
     }
@@ -695,7 +695,11 @@ impl crate::Session {
             p.embedded_lens.as_deref(),
         );
         let ppl = frame.px_per_long(full_w);
-        lightcraft_pipeline::spots::window_for_reads_checked(&job.settings, &frame, full_w, full_h, ppl, window.clamped(full_w, full_h))?;
+        let clipped = window.clamped(full_w, full_h);
+        if (clipped.w < full_w || clipped.h < full_h) && lightcraft_pipeline::masks::depth_reads_context(&job.settings, &frame, full_w, full_h) {
+            return None;
+        }
+        lightcraft_pipeline::spots::window_for_reads_checked(&job.settings, &frame, full_w, full_h, ppl, clipped)?;
         job.request.window = Some(window);
         job.key = Hasher128::new()
             .u64(job.key)
