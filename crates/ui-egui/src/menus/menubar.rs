@@ -418,7 +418,7 @@ const SUBMENUS: &[(&str, &str, &[&str])] = &[
             "beforeAfter.resetBefore",
         ],
     ),
-    ("View", "Mask Overlay", &["view.maskEffects", "---", "view.maskOverlay", "view.maskOverlayAll", "view.maskPins", "---", "*"]),
+    ("View", "Mask Overlay", &["view.maskEffects", "---", "view.maskOverlay", "view.maskOverlayAll", "view.depthMap", "view.maskPins", "---", "*"]),
     (
         "Photo",
         "Metadata",
@@ -619,6 +619,7 @@ pub fn checked(app: &LightcraftApp, id: &str) -> Option<bool> {
         "view.maskOverlay" => Some(u.mask_overlay),
         "view.maskEffects" => Some(!app.mask_effects_hidden()),
         "view.maskOverlayAll" => Some(u.mask_overlay_all),
+        "view.depthMap" => Some(u.depth_map),
         "view.maskPins" => Some(u.mask_pins),
         "view.showOriginal" => Some(u.before_after == crate::state::BeforeAfter::Original),
         "view.beforeAfter" => Some(u.before_after == crate::state::BeforeAfter::SideBySide),

@@ -1184,6 +1184,50 @@ fn a_depth_range_selects_by_distance_and_stays_on_the_photo() {
 }
 
 #[test]
+fn depths_are_read_where_the_photo_shows_them() {
+    // near at the left, far at the right; the lower half a quarter farther still
+    let side = 32;
+    let depths: Vec<f32> = (0..side * side).map(|i| (i % side) as f32 / side as f32 * 0.7 + if i / side >= side / 2 { 0.25 } else { 0.0 }).collect();
+    let mut s = depth_settings(false);
+    s.depth_map = Some(SegMask::from_depth(side, &depths));
+    let at = |s: &DevelopSettings, a: (f64, f64), b: (f64, f64)| {
+        depth_between(s, &Frame::with_lens(64, 32, s, true, None), [Point::new(a.0, a.1), Point::new(b.0, b.1)])
+    };
+    let point = |s: &DevelopSettings, x, y| at(s, (x, y), (x, y)).unwrap().0;
+    let (near, far, low) = (point(&s, 0.1, 0.2), point(&s, 0.9, 0.2), point(&s, 0.1, 0.8));
+    assert!(near < low && low < far, "{near} {low} {far}");
+    let (lo, hi) = at(&s, (0.9, 0.2), (0.1, 0.4)).unwrap();
+    assert!(near - 0.05 < lo && lo < low && low < hi && hi < far + 0.05, "an area spans its depths, drawn from any corner: {lo} {hi}");
+
+    // a quarter turn clockwise puts the photo's left at the top, and its bottom at the left
+    let mut turned = s.clone();
+    turned.orientation = Orientation::Rotate90;
+    let same = |a: f64, b: f64| (a - b).abs() < 0.03;
+    assert!(same(point(&turned, 0.8, 0.1), near) && same(point(&turned, 0.8, 0.9), far) && same(point(&turned, 0.2, 0.1), low));
+
+    // points stay the photo's under a crop, and what is cropped away isn't read
+    let mut cropped = s.clone();
+    cropped.crop.geometry.rect = lightcraft_geom::Rect::from_center(Point::new(0.75, 0.5), 0.5, 1.0);
+    assert!(same(point(&cropped, 0.9, 0.2), far));
+    assert!(at(&cropped, (0.1, 0.2), (0.1, 0.2)).is_none());
+
+    s.depth_map = None;
+    assert!(at(&s, (0.5, 0.5), (0.5, 0.5)).is_none(), "no map");
+}
+
+#[test]
+fn the_depth_view_is_lighter_the_nearer() {
+    let s = depth_settings(false);
+    let view = crate::Overlay::DepthMap;
+    assert_eq!(crate::Overlay::from_parts(view.to_parts().0, view.to_parts().1), view);
+    let mattes = with_depth(None, &s);
+    let grey = crate::Plane::new(64, 32);
+    let img = crate::Rgb32f::new(64, 32);
+    let alpha = evaluate_one(view.mask(&s).unwrap(), &frame(64, 32), 64, 32, &img, &grey, 0.0, mattes.as_deref());
+    assert!(alpha.get(2, 16) > alpha.get(32, 16) && alpha.get(32, 16) > alpha.get(61, 16));
+}
+
+#[test]
 fn the_same_depth_map_reuses_alpha_without_holding_source_mattes() {
     let mut mattes = Mattes::default();
     mattes.push(MatteKind::Sky, Image::from_fn(4, 4, |_, _| 255));
@@ -1231,6 +1275,44 @@ fn a_warped_depth_range_ignores_blank_canvas_even_when_inverted() {
         assert_eq!(alpha.get(0, 0), 0.0);
         assert_eq!(alpha.get(w / 2, h / 2) > 0.99, !invert);
     }
+}
+
+#[test]
+fn blank_corners_leave_the_edges_of_a_depth_range_snapped_to_the_photo() {
+    let (w, h) = (64, 32);
+    let mut frame = frame(w, h);
+    let mut warp = crate::optics::Warp::identity(w as f64, h as f64);
+    warp.k1 = 0.5;
+    frame.warp = Some(warp);
+    let mut s = depth_settings(false);
+    let near_half: Vec<f32> = (0..16).map(|i| if i % 4 < 2 { 0.0 } else { 1.0 }).collect();
+    s.depth_map = Some(SegMask::from_depth(4, &near_half));
+    let mattes = with_depth(None, &s);
+    let on = |guide: &Plane| evaluate_one(&s.masks[0], &frame, w, h, &Rgb32f::new(w, h), guide, 0.0, mattes.as_deref());
+    let snapped = on(&Plane::from_fn(w, h, |x, _| if x < w / 2 { -4.0 } else { 4.0 }));
+    let plain = on(&Plane::new(w, h));
+    let rise = |a: &Plane| a.get(w / 2 - 2, h / 2) - a.get(w / 2 + 1, h / 2);
+    assert!(rise(&snapped) > rise(&plain) + 0.1, "{} {}", rise(&snapped), rise(&plain));
+    assert!(snapped.data.iter().all(|v| v.is_finite()) && snapped.get(0, 0) == 0.0 && snapped.get(0, h - 1) == 0.0);
+}
+
+#[test]
+fn padding_fills_blank_ends_and_rows_from_the_nearest_value() {
+    let n = f32::NAN;
+    let mut p = Plane { width: 3, height: 4, data: vec![n, n, n, n, 1.0, n, n, n, n, 2.0, n, 3.0] };
+    pad_blank(&mut p);
+    assert_eq!(p.data, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 3.0]);
+}
+
+#[test]
+fn a_hidden_depth_range_needs_the_whole_photo_as_its_guide_too() {
+    let mut s = depth_settings(false);
+    let f = frame(640, 320);
+    assert!(depth_reads_context(&s, &f, 640));
+    s.masks[0].visible = false;
+    assert!(depth_reads_context(&s, &f, 640), "an overlay or Lens Blur can still read it");
+    s.masks.clear();
+    assert!(!depth_reads_context(&s, &f, 640));
 }
 
 #[test]

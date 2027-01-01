@@ -1813,6 +1813,9 @@ fn depth_map_status(app: &mut LightcraftApp, ui: &mut egui::Ui, comp: usize) {
             crate::widgets::announce_live(&notice);
         }
     }
+    if has_map {
+        depth_pick_and_view(app, ui, comp);
+    }
     if !lightcraft_engine::depth::DepthMaps::AVAILABLE {
         return;
     }
@@ -2072,6 +2075,55 @@ pub(crate) fn begin_ai(app: &mut LightcraftApp, kind: &str, op: &str) -> Result<
             Ok(serde_json::Value::Null)
         }
     }
+}
+
+/// The eyedropper that takes a Depth Range from the photo, and the switch that shows the depth map.
+fn depth_pick_and_view(app: &mut LightcraftApp, ui: &mut egui::Ui, comp: usize) {
+    use craft::ui::contract::{Bind, Props as _, Show as _};
+    let real = !measuring(ui);
+    ui.horizontal(|ui| {
+        let out = craft::ui::choice::Checkbox::new(Bind::given(app.ui.depth_map))
+            .id_salt(("depth-map", app.session.library_generation(), app.session.active(), app.session.active_mask, comp))
+            .label(crate::i18n::tr("View Depth Map"))
+            .enabled(real)
+            .show(ui);
+        let out_response = out.response.clone().on_hover_text(crate::i18n::tr("Near is light, far is dark"));
+        if real {
+            crate::widgets::register_response(format!("check:depthMap{comp}"), out_response.rect, &out_response);
+            if let Some(show) = out.events.committed()
+                && let Err(e) = app.run("view.depthMap", json!({"show": *show}))
+            {
+                app.toast(ui.ctx(), e);
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let picking = app.ui.tool == "depthRange" && color_range_component(app) == Some(comp);
+            let id = format!("depthPick{comp}");
+            let hint = crate::i18n::tr("Click the photo to select what is that far away, or drag over an area to take its depths");
+            let pick = crate::widgets::icon_button_filled(ui, &id, Icon::Picker, vec2(36.0, 26.0), picking, true, "Pick").on_hover_text(hint);
+            if real {
+                crate::widgets::register_response(format!("button:{id}"), pick.response.rect, &pick.response);
+                // what a screen reader adds to the name
+                ui.ctx().accesskit_node_builder(pick.response.id, |node| {
+                    node.set_description(hint.to_owned());
+                });
+            }
+            if pick.clicked() {
+                app.ui.tool = if picking { String::new() } else { "depthRange".into() };
+                aim_color_range(app, comp);
+            }
+        });
+    });
+}
+
+/// Whether the depth map can show on the photo: in Masking, with a selected mask that has a Depth Range (a render loads
+/// the map for those) on a photo that has a map.
+pub(crate) fn depth_map_viewable(app: &LightcraftApp) -> bool {
+    app.ui.right == crate::state::RightPanel::Masking
+        && app.session.active().and_then(|id| app.session.develop_of(id)).is_some_and(|d| {
+            d.depth_map.is_some()
+                && app.session.active_mask.is_some_and(|m| components_of(&d, m).iter().any(|c| matches!(c.shape, MaskShape::DepthRange { .. })))
+        })
 }
 
 /// Whether the active photo has a depth map a Depth Range mask can select by.
@@ -2553,13 +2605,19 @@ fn aim_color_range(app: &mut LightcraftApp, component: usize) {
     });
 }
 
-/// The component of the selected mask that the armed Color Range eyedropper samples into: the one whose Pick button
-/// armed it while that is still there, else the mask's first Color Range, as `mask.sampleColor` picks it.
+/// Whether `c` is of the kind the armed eyedropper samples into: a Depth Range for its own, else a Color Range.
+fn eyedropper_takes(tool: &str, c: &lightcraft_develop::MaskComponent) -> bool {
+    if tool == "depthRange" { matches!(c.shape, MaskShape::DepthRange { .. }) } else { matches!(c.shape, MaskShape::ColorRange { .. }) }
+}
+
+/// The component of the selected mask that the armed Color Range or Depth Range eyedropper samples into: the one whose
+/// Pick button armed it while that is still there, else the mask's first of that kind, as `mask.sampleColor` and
+/// `mask.sampleDepth` pick it.
 pub(crate) fn color_range_component(app: &LightcraftApp) -> Option<usize> {
     let (photo, mask) = (app.session.active()?, app.session.active_mask?);
     let develop = app.session.develop_of(photo)?;
     let components = components_of(&develop, mask);
-    let is_range = |k: &usize| components.get(*k).is_some_and(|c| matches!(c.shape, MaskShape::ColorRange { .. }));
+    let is_range = |k: &usize| components.get(*k).is_some_and(|c| eyedropper_takes(&app.ui.tool, c));
     let here = (app.session.library_generation(), photo, mask);
     let armed = app.ui.color_range_target.as_ref().filter(|t| (t.library, t.photo, t.mask) == here).map(|t| t.component);
     armed.filter(is_range).or_else(|| (0..components.len()).find(is_range))
@@ -2570,12 +2628,12 @@ pub(crate) fn color_range_component(app: &LightcraftApp) -> Option<usize> {
 /// or no longer a Color Range, also while another panel has put the tool away. The armed eyedropper is then put down if
 /// the lost component's mask was the selected one, and it moves to a Color Range just added.
 pub(crate) fn color_range_target_after(app: &mut LightcraftApp, id: &str, params: &serde_json::Value, applied: bool) {
-    let armed = app.ui.tool == "colorRange";
+    let armed = matches!(app.ui.tool.as_str(), "colorRange" | "depthRange");
     if !armed && app.ui.color_range_target.is_none() {
         return;
     }
     let selected = params.get("id").and_then(serde_json::Value::as_u64).is_none_or(|m| app.session.active_mask.map(u64::from) == Some(m));
-    let range = params.get("kind").and_then(serde_json::Value::as_str) == Some("colorRange");
+    let range = params.get("kind").and_then(serde_json::Value::as_str) == Some(app.ui.tool.as_str());
     if armed && applied && id == "mask.addComponent" && range && selected {
         let added = app.session.active().zip(app.session.active_mask).and_then(|(photo, mask)| {
             let develop = app.session.develop_of(photo)?;
@@ -2594,7 +2652,7 @@ pub(crate) fn color_range_target_after(app: &mut LightcraftApp, id: &str, params
     let (old, new) = (components_of(&target.develop, target.mask), components_of(&now, target.mask));
     // (an added component goes after the others, also when it is the same as the target)
     let edited = if id == "mask.addComponent" && new.len() > old.len() { Some(old.len()) } else { edited };
-    let is_range = |k: &usize| new.get(*k).is_some_and(|c| matches!(c.shape, MaskShape::ColorRange { .. }));
+    let is_range = |k: &usize| new.get(*k).is_some_and(|c| eyedropper_takes(&app.ui.tool, c));
     // pasted or restored edits can bring another mask with this id: only a range that is the same, with none more like it
     // than there were (and no other at all when components came or went), is the one the eyedropper was armed for
     let same = |components: &[lightcraft_develop::MaskComponent]| components.iter().filter(|c| old.get(target.component) == Some(*c)).count();

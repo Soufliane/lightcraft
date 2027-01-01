@@ -22,7 +22,8 @@ pub(crate) const LC_DEPTH: XmpNamespace<'static> = XmpNamespace { prefix: "lcd",
 /// bodies, from their Picture Control and noise reduction). Named so its properties read as `crd:…` whatever prefix
 /// the file binds it to.
 pub const CRD_NS: &str = "http://ns.adobe.com/camera-raw-defaults/1.0/";
-const LC_NAMESPACES: &[XmpNamespace<'static>] = &[XmpNamespace { prefix: "lc", uri: LC_NS }, LC_KEEP, XmpNamespace { prefix: "crd", uri: CRD_NS }, LC_DEPTH];
+const LC_NAMESPACES: &[XmpNamespace<'static>] =
+    &[XmpNamespace { prefix: "lc", uri: LC_NS }, LC_KEEP, XmpNamespace { prefix: "crd", uri: CRD_NS }, LC_DEPTH];
 
 /// Result of [`parse_xmp`].
 #[derive(Clone, Debug, Default, PartialEq)]

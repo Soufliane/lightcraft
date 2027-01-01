@@ -202,3 +202,34 @@ fn the_stored_map_does_not_depend_on_the_users_orientation() {
         assert!(got < asymmetry / 4.0, "{o:?}: {got} against {asymmetry}");
     }
 }
+
+#[test]
+fn sampling_the_photo_sets_the_range_to_the_depth_there_as_one_step() {
+    let mut s = Session::with_demo();
+    let id = s.active().unwrap();
+    s.execute("mask.add", &json!({"kind": "linear"})).unwrap();
+    assert!(s.execute("mask.sampleDepth", &json!({"x": 0.5, "y": 0.5})).is_err(), "no depth range");
+    s.execute("mask.update", &json!({"component": 0, "shape": {"kind": "depthRange", "lo": 0.0, "hi": 1.0, "feather": 0.3}})).unwrap();
+    assert!(s.execute("mask.sampleDepth", &json!({"x": 0.5, "y": 0.5})).is_err(), "no depth map");
+
+    let mut d = settings(&s, id);
+    let side = 32;
+    d.depth_map = Some(SegMask::from_depth(side, &(0..side * side).map(|i| (i % side) as f32 / side as f32).collect::<Vec<_>>()));
+    s.set_develop(id, d, "Analyze Depth").unwrap();
+    let range = |s: &Session| match settings(s, id).masks[0].components[0].shape {
+        MaskShape::DepthRange { lo, hi, feather } => (lo, hi, feather),
+        ref other => panic!("{other:?}"),
+    };
+    let undo = s.undo.len();
+    s.execute("mask.sampleDepth", &json!({"x": 0.3, "y": 0.5})).unwrap();
+    let point = range(&s);
+    assert!(point.0 < 0.3 && 0.3 < point.1 && point.1 - point.0 < 0.2 && point.2 == 0.3, "{point:?}");
+    assert_eq!(s.undo.len(), undo + 1);
+    s.execute("mask.sampleDepth", &json!({"x": 0.8, "y": 0.6, "x2": 0.2, "y2": 0.4})).unwrap();
+    let area = range(&s);
+    assert!(area.0 < point.0 && area.1 > point.1 && area.0 > 0.1 && area.1 < 0.9, "{area:?}");
+    for bad in [json!({"x": 1.5, "y": 0.5}), json!({"x": 0.5, "y": 0.5, "x2": 0.6}), json!({"x": 0.5, "y": 0.5, "component": 9})] {
+        assert!(s.execute("mask.sampleDepth", &bad).is_err(), "{bad}");
+    }
+    assert_eq!(range(&s), area);
+}

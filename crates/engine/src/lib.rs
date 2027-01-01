@@ -429,11 +429,16 @@ fn single_photo(op: &Op, depth: usize) -> Option<PhotoId> {
 
 /// [`Session::mask_frame`] of photo `p` as given.
 fn mask_frame_of(p: &Photo, d: &DevelopSettings) -> lightcraft_pipeline::geometry::Frame {
+    frame_of(p, d, false)
+}
+
+/// The frame of photo `p`, uncropped or as it is shown (`cropped`).
+fn frame_of(p: &Photo, d: &DevelopSettings, cropped: bool) -> lightcraft_pipeline::geometry::Frame {
     lightcraft_pipeline::geometry::Frame::with_lens(
         p.width.max(1) as usize,
         p.height.max(1) as usize,
         &d.effective(),
-        false,
+        cropped,
         p.embedded_lens.as_deref(),
     )
 }
@@ -3899,6 +3904,11 @@ impl Session {
     /// coordinates go through its warp ([`lightcraft_pipeline::geometry::Frame::for_mask`]).
     pub(crate) fn mask_frame(&self, id: PhotoId, d: &DevelopSettings) -> Option<lightcraft_pipeline::geometry::Frame> {
         self.catalog.photo(id).map(|p| mask_frame_of(p, d))
+    }
+
+    /// [`Session::mask_frame`] with the photo's crop: the frame it is shown in.
+    pub(crate) fn shown_frame(&self, id: PhotoId, d: &DevelopSettings) -> Option<lightcraft_pipeline::geometry::Frame> {
+        self.catalog.photo(id).map(|p| frame_of(p, d, true))
     }
 
     pub fn begin_interaction(&mut self, label: &str) -> Result<()> {

@@ -196,14 +196,20 @@ fn only_affected_depth_masks_invalidate_saved_renders() {
     use lightcraft_develop::{Mask, MaskComponent, MaskOp, MaskShape, Process};
 
     let mut s = session();
-    for (with_mask, invert, visible, invalidated) in
-        [(false, false, false, false), (true, false, true, false), (true, true, false, false), (true, true, true, true)]
-    {
+    for (with_mask, invert, visible, focus, invalidated) in [
+        (false, false, false, false, false),
+        (true, false, true, false, false),
+        (true, true, false, false, false),
+        (true, true, false, true, true),
+        (true, true, true, false, true),
+    ] {
         let mut settings = DevelopSettings { process: Process::V2.version(), ..DevelopSettings::default() };
         if with_mask {
             let depth = MaskComponent { name: None, op: MaskOp::Add, invert, shape: MaskShape::DepthRange { lo: 0.0, hi: 0.5, feather: 0.1 } };
-            settings.masks.push(Mask { visible, components: vec![depth], ..Default::default() });
+            settings.masks.push(Mask { id: 1, visible, components: vec![depth], ..Default::default() });
         }
+        // Lens Blur reads the mask it keeps in focus even while that is hidden
+        (settings.lens_blur.enabled, settings.lens_blur.amount, settings.lens_blur.focus_mask) = (true, 50.0, focus.then_some(1));
         let id = PhotoId(1);
         s.catalog.apply(Op::SetDevelop { id, settings: Arc::new(settings.clone()), label: "depth".into(), edited: None }).unwrap();
         let p = s.catalog.photo(id).unwrap().clone();
@@ -213,7 +219,7 @@ fn only_affected_depth_masks_invalidate_saved_renders() {
             if let Some(kind) = kind {
                 h.str(kind);
             }
-            h.u64(settings.hash64()).u64(size).u64(106).u64(crate::camera_profiles::cache_key()).finish()
+            h.u64(settings.hash64()).u64(size).u64(RENDER_CACHE_VERSION).u64(crate::camera_profiles::cache_key()).finish()
         };
         let thumb = s.thumb_job(id, 256).unwrap().cache.unwrap().1;
         assert_eq!(thumb != old(None, 256), invalidated);

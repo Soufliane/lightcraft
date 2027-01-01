@@ -968,7 +968,8 @@ pub(crate) fn forget_color_area_press(ctx: &egui::Context) {
 
 /// Colour Range eyedropper: a click samples the colour under it for the selected mask's
 /// colour range, and a drag samples the colours of the rectangle it draws, at normalized frame
-/// coordinates (crop, rotation and zoom aware); ⇧ adds to the samples.
+/// coordinates (crop, rotation and zoom aware); ⇧ adds to the samples. The Depth Range eyedropper
+/// is the same one, and selects the depths there.
 ///
 /// `clip` is the pane the photo shows in: a rectangle begins only there and stays inside it.
 pub(super) fn color_range_pick(app: &mut LightcraftApp, ui: &egui::Ui, resp: &egui::Response, map: &CanvasMap, clip: Rect) {
@@ -1013,7 +1014,12 @@ pub(super) fn color_range_pick(app: &mut LightcraftApp, ui: &egui::Ui, resp: &eg
         if let Some(q) = released.or_else(|| resp.interact_pointer_pos()) {
             let n = map.norm(q);
             let component = crate::panels::masking::color_range_component(app);
-            if let Err(e) = app.run("mask.sampleColor", json!({"component": component, "x": n.x, "y": n.y, "add": add})) {
+            let sampled = if app.ui.tool == "depthRange" {
+                app.run("mask.sampleDepth", json!({"component": component, "x": n.x, "y": n.y}))
+            } else {
+                app.run("mask.sampleColor", json!({"component": component, "x": n.x, "y": n.y, "add": add}))
+            };
+            if let Err(e) = sampled {
                 app.toast(ui.ctx(), e);
             }
         }
@@ -1049,7 +1055,7 @@ pub(super) fn color_range_pick(app: &mut LightcraftApp, ui: &egui::Ui, resp: &eg
     }
 }
 
-/// Sample the colours of the rectangle between screen points `a` and `b`. One that never opened
+/// Sample the colours (or, for a Depth Range, the depths) of the rectangle between screen points `a` and `b`. One that never opened
 /// (a press held still) samples nothing.
 fn sample_color_area(app: &mut LightcraftApp, ui: &egui::Ui, map: &CanvasMap, a: Pos2, b: Pos2, add: bool) {
     if a.distance(b) < 2.0 {
@@ -1057,6 +1063,12 @@ fn sample_color_area(app: &mut LightcraftApp, ui: &egui::Ui, map: &CanvasMap, a:
     }
     let (a, b) = (map.norm(a), map.norm(b));
     let component = crate::panels::masking::color_range_component(app);
+    if app.ui.tool == "depthRange" {
+        if let Err(e) = app.run("mask.sampleDepth", json!({"component": component, "x": a.x, "y": a.y, "x2": b.x, "y2": b.y})) {
+            app.toast(ui.ctx(), e);
+        }
+        return;
+    }
     match app.run("mask.sampleColor", json!({"component": component, "x": a.x, "y": a.y, "x2": b.x, "y2": b.y, "add": add})) {
         Ok(v) if v["added"].as_u64() == Some(0) => {
             let text = if v["leftOut"].as_bool() == Some(true) {
@@ -1145,9 +1157,9 @@ pub(super) fn mask_overlay(app: &mut LightcraftApp, ui: &mut egui::Ui, resp: &eg
         draw_gradient(app, ui, resp, map, clip, &kind, op.as_deref());
         return;
     }
-    // Colour Range "Pick": the Masking panel owns the loupe's clicks (general_interaction
+    // Colour Range and Depth Range "Pick": the Masking panel owns the loupe's clicks (general_interaction
     // never runs while it is open), so the eyedropper is handled here too.
-    if app.ui.tool == "colorRange" {
+    if matches!(app.ui.tool.as_str(), "colorRange" | "depthRange") {
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }

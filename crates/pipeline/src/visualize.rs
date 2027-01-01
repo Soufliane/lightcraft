@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use lightcraft_color::perceptual::{lab_to_lch, oklab_from_2020};
 use lightcraft_color::transfer::srgb_to_linear;
 use lightcraft_color::{REC2020, SRGB};
-use lightcraft_develop::{DevelopSettings, Process};
+use lightcraft_develop::{DevelopSettings, Mask, MaskComponent, MaskOp, MaskShape, Process};
 use lightcraft_raster::{Plane, Rgba8};
 
 use crate::colorops::{PointK, band_weights};
@@ -49,6 +49,9 @@ pub enum Overlay {
     /// The evaluated alpha of every visible mask that has components, drawn as one `view` in
     /// `color` at `opacity` (0..100; the colour views only) — every mask's region at once.
     AllMasks { view: MaskView, color: [u8; 3], opacity: u8 },
+    /// The photo's depth map: near is light, far is dark. Black without one, or while no mask selects by depth
+    /// (only then does a render load the map).
+    DepthMap,
     /// Visualize HDR (photos edited in HDR): the SDR image dimmed to grey, with every pixel the HDR
     /// rendition puts above SDR white painted by how far above it is ([`HDR_BANDS`]).
     HdrRange,
@@ -74,6 +77,15 @@ pub enum Overlay {
 pub const CLIP_HIGH: [u8; 3] = [255, 0, 0];
 /// [`Overlay::ClipWarnings`] colour of clipped shadows.
 pub const CLIP_LOW: [u8; 3] = [0, 0, 255];
+
+/// What [`Overlay::DepthMap`] draws: a depth range with its full strength at the nearest point and a falloff over
+/// every depth, so its alpha is the map itself, drawn and edge-snapped as depth masks are.
+static DEPTH_VIEW: std::sync::LazyLock<Mask> = std::sync::LazyLock::new(|| Mask {
+    // (no mask of a photo has this id, so a render's own alphas are never taken for it)
+    id: u32::MAX,
+    components: vec![MaskComponent { name: None, op: MaskOp::Add, invert: false, shape: MaskShape::DepthRange { lo: 0.0, hi: 0.0, feather: 1.0 } }],
+    ..Default::default()
+});
 
 /// [`Overlay::HdrRange`] colours (sRGB) for 0–1, 1–2, 2–3 and ≥ 3 stops above SDR white.
 pub const HDR_BANDS: [[u8; 3]; 4] = [[255, 214, 92], [255, 150, 40], [235, 64, 52], [214, 60, 210]];
@@ -174,6 +186,7 @@ impl Overlay {
             Overlay::MixerBand { band, sat } if has_mixer_band(band) => (12, (band as u32 + if sat { 8 } else { 0 }) as f64),
             // a band that does not exist draws nothing, so it is sent as no overlay
             Overlay::MixerBand { .. } => (0, 0.0),
+            Overlay::DepthMap => (13, 0.0),
         }
     }
 
@@ -199,6 +212,7 @@ impl Overlay {
             10 => Overlay::SharpenMask,
             11 => Overlay::ClipWarnings { shadows: v as u8 & 1 != 0, highlights: v as u8 & 2 != 0 },
             12 if (0.0..16.0).contains(&v) => Overlay::MixerBand { band: v as u8 % 8, sat: v >= 8.0 },
+            13 => Overlay::DepthMap,
             _ => Overlay::None,
         }
     }
@@ -213,6 +227,7 @@ impl Overlay {
             Overlay::Mask { id, view, color, opacity } => 3 << 60 | pack_mask(id, view, color, opacity),
             Overlay::AllMasks { view, color, opacity } => 5 << 60 | pack_mask(0, view, color, opacity),
             Overlay::HdrRange => 0x4000,
+            Overlay::DepthMap => 0x4001,
             Overlay::ClipShadows => 0x5000,
             Overlay::ClipHighlights => 0x5001,
             Overlay::Grayscale => 0x5002,
@@ -287,6 +302,7 @@ impl Overlay {
             self,
             Overlay::None
                 | Overlay::Mask { .. }
+                | Overlay::DepthMap
                 | Overlay::MixerBand { .. }
                 | Overlay::ClipShadows
                 | Overlay::ClipHighlights
@@ -295,10 +311,12 @@ impl Overlay {
         )
     }
 
-    /// The mask an [`Overlay::Mask`] shows (if it exists in `s` and has components).
+    /// The mask an [`Overlay::Mask`] shows (if it exists in `s` and has components), or the one that stands for the
+    /// depth map.
     pub fn mask(self, s: &DevelopSettings) -> Option<&lightcraft_develop::Mask> {
         match self {
             Overlay::Mask { id, .. } => s.masks.iter().find(|m| m.id == id as u32 && !m.components.is_empty()),
+            Overlay::DepthMap => Some(&DEPTH_VIEW),
             _ => None,
         }
     }
@@ -408,6 +426,11 @@ pub fn apply_borrowed(img: &mut Rgba8, o: Overlay, plan: &Plan<'_>, plane: Optio
         Overlay::Mask { view, color, opacity, .. } => {
             if let Some(a) = plane.filter(|a| (a.width, a.height) == (img.width, img.height)) {
                 mask_view(img, a, view, color, opacity);
+            }
+        }
+        Overlay::DepthMap => {
+            if let Some(a) = plane.filter(|a| (a.width, a.height) == (img.width, img.height)) {
+                mask_view(img, a, MaskView::WhiteOnBlack, [0; 3], 100);
             }
         }
         Overlay::ClipShadows => clipping(img, false),

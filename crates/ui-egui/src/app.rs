@@ -900,7 +900,7 @@ impl LightcraftApp {
             // menu), it must not keep a search that no longer applies (issue #1648)
             self.ui.search.clear();
         }
-        if r.is_ok() && id == "mask.addComponent" && matches!(self.ui.tool.as_str(), "colorRange" | "brush" | "object") {
+        if r.is_ok() && id == "mask.addComponent" && matches!(self.ui.tool.as_str(), "colorRange" | "depthRange" | "brush" | "object") {
             // The eyedropper, the brush and the object tool take every press on the photo, so the
             // handles of a gradient (or any other shape) added meanwhile would be dead: disarm them.
             // A component of the tool's own kind keeps it (Pick → another colour range, Brush →
@@ -1753,7 +1753,7 @@ impl LightcraftApp {
             widgets::take_escape(ctx);
         }
         // (nor does a rectangle outlive its button where the photo isn't drawn to end it)
-        if esc || self.ui.tool != "colorRange" || (!down && !released) {
+        if esc || !matches!(self.ui.tool.as_str(), "colorRange" | "depthRange") || (!down && !released) {
             if dragging {
                 self.gesture = None;
             }

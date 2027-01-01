@@ -852,10 +852,13 @@ pub(crate) fn shape_alpha_with(
             {
                 out = depth_samples(depth, frame, w, h);
                 let cell = depth_cell_px(depth, frame, w);
-                // Blank warp pixels have no depth and cannot participate in the guided filter.
-                if cell >= 1.0 && out.data.iter().all(|v| v.is_finite()) {
+                if cell >= 1.0 {
                     let (_, log_l) = guide?;
+                    // (blank canvas has no depth: the filter sees the photo's edge carried on there, and it stays blank)
+                    let blank: Vec<bool> = out.data.iter().map(|v| !v.is_finite()).collect();
+                    pad_blank(&mut out);
                     guided_cross_fast(log_l, &mut out, (SEG_WINDOW * cell) as f32, SEG_EPS, |_| 1.0);
+                    out.data.iter_mut().zip(&blank).filter(|(_, b)| **b).for_each(|(v, _)| *v = f32::NAN);
                 }
                 // (bounded, so a hostile value can't turn the transitions into NaN)
                 let (lo, hi) = ((*lo as f32).clamp(-10.0, 10.0), (*hi as f32).clamp(-10.0, 10.0));
@@ -974,11 +977,38 @@ fn depth_cell_px(depth: &Plane, frame: &Frame, w: usize) -> f64 {
     frame.px_per_long(w) / depth.width.max(1) as f64
 }
 
-/// Depth ranges that need a full image guide for loupe rendering.
-pub fn depth_reads_context(s: &DevelopSettings, frame: &Frame, w: usize, h: usize) -> bool {
-    s.depth_map.as_ref().is_some_and(|map| {
-        map.rect.is_none() && map.side > 0 && frame.px_per_long(w) >= f64::from(map.side) && evaluated(&s.masks, frame, w, h).any(selects_by_depth)
-    })
+/// Depth ranges that need a full image guide for loupe rendering. A hidden mask counts: a mask overlay, the depth map
+/// view and Lens Blur's focus read it too.
+pub fn depth_reads_context(s: &DevelopSettings, frame: &Frame, w: usize) -> bool {
+    s.depth_map
+        .as_ref()
+        .is_some_and(|map| map.rect.is_none() && map.side > 0 && frame.px_per_long(w) >= f64::from(map.side) && s.masks.iter().any(selects_by_depth))
+}
+
+/// Fill what isn't finite in `p` with the nearest value along its row, and a row without any with the nearest row.
+fn pad_blank(p: &mut Plane) {
+    let (w, h) = (p.width, p.height);
+    for row in p.data.chunks_mut(w.max(1)) {
+        let Some(mut last) = row.iter().copied().find(|v| v.is_finite()) else { continue };
+        for v in row {
+            if v.is_finite() {
+                last = *v;
+            } else {
+                *v = last;
+            }
+        }
+    }
+    let empty = |p: &Plane, y: usize| p.data.get(y * w).is_some_and(|v| !v.is_finite());
+    for y in 1..h {
+        if empty(p, y) {
+            p.data.copy_within((y - 1) * w..y * w, y * w);
+        }
+    }
+    for y in (1..h).rev() {
+        if empty(p, y - 1) {
+            p.data.copy_within(y * w..(y + 1) * w, (y - 1) * w);
+        }
+    }
 }
 
 fn depth_samples(depth: &Plane, frame: &Frame, w: usize, h: usize) -> Plane {
@@ -1010,6 +1040,27 @@ fn depth_samples(depth: &Plane, frame: &Frame, w: usize, h: usize) -> Plane {
         }
     });
     out
+}
+
+/// The depths (0 nearest, 1 farthest) at the rectangle with opposite corners `a` and `b`, as a depth range mask of `s`
+/// reads them: the nearest and the farthest, without the outermost twentieth at either end (an edge caught with the
+/// subject). The corners are normalized image points of `frame`, and the rectangle is axis-aligned as the photo is
+/// shown; the same point twice samples that point. `None` off the photo or without a sound depth map.
+pub fn depth_between(s: &DevelopSettings, frame: &Frame, [a, b]: [Point; 2]) -> Option<(f64, f64)> {
+    let mattes = with_depth(None, s)?;
+    let (w, h) = frame.fit(512, 512);
+    let to_out = frame.norm_to_out(w, h);
+    let (a, b) = (to_out.apply(a), to_out.apply(b));
+    if ![a.x, a.y, b.x, b.y].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let (x0, nx) = crate::touched(a.x, b.x, w)?;
+    let (y0, ny) = crate::touched(a.y, b.y, h)?;
+    let plane = depth_samples(mattes.depth()?, frame, w, h);
+    let mut depths: Vec<f32> = (y0..y0 + ny).flat_map(|y| &plane.data[y * w + x0..y * w + x0 + nx]).copied().filter(|d| d.is_finite()).collect();
+    depths.sort_by(f32::total_cmp);
+    let cut = depths.len() / 20;
+    Some((f64::from(*depths.get(cut)?), f64::from(*depths.get(depths.len() - 1 - cut)?)))
 }
 
 /// Invert a component over its valid support. Blank warp pixels have no depth in either selection.

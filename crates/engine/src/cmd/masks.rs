@@ -4,10 +4,6 @@ use lightcraft_catalog::PhotoId;
 use lightcraft_develop::{
     BrushStroke, DevelopSettings, LocalAdjustments, MAX_COLOR_RANGE_SAMPLES, MAX_POINT_COLORS, MAX_RED_EYES, MIXER_BANDS, Mask, MaskComponent,
     MaskOp, MaskShape, PointColor, RedEye, SegMask, Spot, SpotMode, controls,
-=======
-    BrushStroke, DevelopSettings, LocalAdjustments, MAX_COLOR_RANGE_SAMPLES, MAX_POINT_COLORS, MAX_RED_EYES, Mask, MaskComponent, MaskOp, MaskShape,
-    PointColor, RedEye, SegMask, Spot, SpotMode,
->>>>>>> 70616e471 (Depth model download, analysis and depth range masks as commands (#3278))
 };
 use lightcraft_geom::Point;
 use lightcraft_pipeline::{ColorRangePicker, Covered};
@@ -192,6 +188,21 @@ impl DepthMask {
     }
 }
 
+/// How far to either side of a sampled depth a depth range reaches at least (`mask.sampleDepth`).
+const DEPTH_REACH: f64 = 0.05;
+
+/// The point `x`, `y` of a sampling command and, for an area, the opposite corner `x2`, `y2`.
+fn sample_corners(p: &Value, c: &str) -> Result<(Point, Option<Point>)> {
+    let at = Point::new(super::f64_req(p, "x", c)?, super::f64_req(p, "y", c)?);
+    let given = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
+    let corner = match (given("x2"), given("y2")) {
+        (false, false) => None,
+        (true, true) => Some(Point::new(super::f64_req(p, "x2", c)?, super::f64_req(p, "y2", c)?)),
+        _ => return Err(bad(c, "give both `x2` and `y2`, or neither")),
+    };
+    Ok((at, corner))
+}
+
 /// The `depthRange` shape of the params: finite numbers, held to 0..1, `lo` ≤ `hi`.
 fn depth_range(p: &Value, c: &str) -> Result<MaskShape> {
     let number = |key: &str, default: f64| match p.get(key) {
@@ -233,10 +244,11 @@ pub(crate) fn put_depth_mask(s: &mut Session, map: Option<SegMask>, mask: DepthM
     match into {
         None => {
             let next = s.active().and_then(|id| s.develop_of(id)).map(|d| d.next_mask_id()).unwrap_or(1);
-            let adjust = super::mask_effects::new_mask_adjust(s, "depthRange");
             let name = name.unwrap_or_else(|| format!("Mask {next}"));
+            let mut mask = Mask { id: next, name, components: vec![component], ..Default::default() };
+            super::mask_effects::apply_remembered_effect(s, "depthRange", &mut mask);
             masks_edit_with(s, c, "Add Mask", map, |masks, active| {
-                masks.push(Mask { id: next, name, components: vec![component], adjust, ..Default::default() });
+                masks.push(mask);
                 *active = Some(next);
                 Ok(())
             })
@@ -724,13 +736,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 let c = "mask.sampleColor";
                 let mid = mask_id(p, s.active_mask, c)?;
                 let comp = optional_index(p, "component", c)?;
-                let at = Point::new(super::f64_req(p, "x", c)?, super::f64_req(p, "y", c)?);
-                let given = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
-                let corner = match (given("x2"), given("y2")) {
-                    (false, false) => None,
-                    (true, true) => Some(Point::new(super::f64_req(p, "x2", c)?, super::f64_req(p, "y2", c)?)),
-                    _ => return Err(bad(c, "give both `x2` and `y2`, or neither")),
-                };
+                let (at, corner) = sample_corners(p, c)?;
                 let add = p.get("add").and_then(Value::as_bool).unwrap_or(false);
                 let id = s.active().ok_or_else(|| bad(c, "no active photo"))?;
                 let d = s.develop_of(id).unwrap_or_default();
@@ -784,6 +790,48 @@ pub fn specs() -> Vec<CommandSpec> {
                     Ok(())
                 })?;
                 Ok(json!({"samples": out, "added": added, "leftOut": specks, "full": full}))
+            }
+        ),
+        cmd!(
+            "mask.sampleDepth",
+            "Sample Mask Depth",
+            [],
+            None,
+            "{x, y: normalized image point, x2?, y2?: the opposite corner, to take the depths of that rectangle (as the photo is shown), id?, component?} — the depth range of the selected mask (its first depth-range component) selects the depth there, and keeps its feather; needs the photo's depth map (depth.analyze) → {lo, hi}",
+            has_active,
+            |s, p| {
+                let c = "mask.sampleDepth";
+                let mid = mask_id(p, s.active_mask, c)?;
+                let comp = optional_index(p, "component", c)?;
+                let (at, corner) = sample_corners(p, c)?;
+                let id = s.active().ok_or_else(|| bad(c, "no active photo"))?;
+                let d = s.develop_of(id).unwrap_or_default();
+                let m = d.masks.iter().find(|m| m.id == mid).ok_or_else(|| bad(c, format!("no mask {mid}")))?;
+                let k = comp
+                    .or_else(|| m.components.iter().position(|x| matches!(x.shape, MaskShape::DepthRange { .. })))
+                    .ok_or_else(|| bad(c, "the mask has no depth range"))?;
+                if !matches!(m.components.get(k).map(|x| &x.shape), Some(MaskShape::DepthRange { .. })) {
+                    return Err(bad(c, "not a depth range component"));
+                }
+                if d.depth_map.as_ref().is_none_or(|m| m.depth().is_none()) {
+                    return Err(bad(c, "the photo has no depth map yet: run `depth.analyze`"));
+                }
+                let frame = s.shown_frame(id, &d).ok_or_else(|| bad(c, "no such photo"))?;
+                let (near, far) = lightcraft_pipeline::masks::depth_between(&d, &frame, [at, corner.unwrap_or(at)])
+                    .ok_or_else(|| bad(c, "the point is outside the photo"))?;
+                // (one depth alone would select next to nothing: a range around it, and around a flat area's)
+                let middle = (near + far) / 2.0;
+                let lo = near.min(middle - DEPTH_REACH).max(0.0);
+                let hi = far.max(middle + DEPTH_REACH).min(1.0);
+                masks_edit(s, c, "Depth Range", |masks, _| {
+                    let i = find(masks, mid, c)?;
+                    let Some(MaskShape::DepthRange { lo: l, hi: h, .. }) = masks[i].components.get_mut(k).map(|x| &mut x.shape) else {
+                        return Err(bad(c, "not a depth range component"));
+                    };
+                    (*l, *h) = (lo, hi);
+                    Ok(())
+                })?;
+                Ok(json!({"lo": lo, "hi": hi}))
             }
         ),
         cmd!(

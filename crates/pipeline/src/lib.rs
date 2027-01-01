@@ -1707,6 +1707,17 @@ pub fn color_range_sample_area(
     ColorRangePicker::new(src, info, s, req, None).area(area, near, max)
 }
 
+/// The pixels of an axis `len` long touched between `u` and `v`, as a start and a count (at least one); `None` off it.
+fn touched(u: f64, v: f64, len: usize) -> Option<(usize, usize)> {
+    let (lo, hi) = (u.min(v), u.max(v));
+    if len == 0 || hi < 0.0 || lo >= len as f64 {
+        return None;
+    }
+    let first = lo.max(0.0).floor() as usize;
+    let past = (hi.min(len as f64).ceil() as usize).max(first + 1).min(len);
+    Some((first, past - first))
+}
+
 /// The scene guide a Color Range mask samples, with the exposure gain used for colour comparison.
 pub struct ColorRangePicker {
     img: Rgb32f,
@@ -1761,18 +1772,8 @@ impl ColorRangePicker {
         if ![a.x, a.y, b.x, b.y].iter().all(|v| v.is_finite()) {
             return None;
         }
-        // the pixels touched on one axis, as a start and a count (at least one)
-        let span = |u: f64, v: f64, len: usize| {
-            let (lo, hi) = (u.min(v), u.max(v));
-            if len == 0 || hi < 0.0 || lo >= len as f64 {
-                return None;
-            }
-            let first = lo.max(0.0).floor() as usize;
-            let past = (hi.min(len as f64).ceil() as usize).max(first + 1).min(len);
-            Some((first, past - first))
-        };
-        let (x0, nx) = span(a.x, b.x, w)?;
-        let (y0, ny) = span(a.y, b.y, h)?;
+        let (x0, nx) = touched(a.x, b.x, w)?;
+        let (y0, ny) = touched(a.y, b.y, h)?;
         // evenly spread: each pixel once when there are no more than the grid has
         let at = |first: usize, len: usize, i: usize| first + (2 * i + 1) * len / (2 * len.min(AREA_GRID));
         let mut points = Vec::with_capacity(nx.min(AREA_GRID) * ny.min(AREA_GRID));

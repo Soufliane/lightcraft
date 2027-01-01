@@ -611,6 +611,9 @@ pub struct UiState {
     /// Masking: show every visible mask's region as one overlay at once (Ctrl+Shift+O / Cmd+Shift+O),
     /// instead of just the selected mask's ([`mask_overlay`]).
     pub mask_overlay_all: bool,
+    /// Masking: show the photo's depth map (near light, far dark) instead of the overlay of a selected mask that has a
+    /// Depth Range.
+    pub depth_map: bool,
     /// The overlay (on, mode) to go back to when Show Luminance Map is turned off.
     #[serde(skip)]
     pub luminance_map_restore: Option<(bool, String)>,
@@ -1266,6 +1269,7 @@ impl Default for UiState {
             mask_pins: true,
             tool_overlay: ToolOverlay::Auto,
             mask_overlay_all: false,
+            depth_map: false,
             crop_overlay: CropOverlay::Thirds,
             crop_default_aspect: None,
             crop_aspect_picked: Default::default(),

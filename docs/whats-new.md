@@ -7,7 +7,11 @@
   parts of a photo with **Near**, **Far** and **Smoothness** (issue #3278). The depth is estimated from the photo by
   Depth Anything V2 Small, a free download of about 99 MB (Apache License 2.0) that LightCraft asks about first. It is
   a relative estimate, not a distance, and depth recorded by the camera isn't read.
+- **Pick** takes the range from the photo: click something, or drag over an area. **View Depth Map** shows the estimated
+  depth, near light and far dark.
 - Imported and pasted depth ranges select again once you choose **Analyze Depth**.
+- Catalog format 44 stores the depth map.
+
 ### Color Mixer for masks
 
 - Open Color Mixer in a mask to adjust Hue, Saturation and Luminance across eight color bands inside the selection.

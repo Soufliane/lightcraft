@@ -168,6 +168,8 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     ("view.maskEffects", "Mask Adjustments", None, "View>Mask Overlay"),
     // Ctrl+Shift+O / Cmd+Shift+O: every mask's region at once, not just the selected one
     ("view.maskOverlayAll", "All Mask Overlays", Some("Cmd+Shift+O"), "View>Mask Overlay"),
+    // {show?}: near light, far dark, in place of the overlay of a selected mask with a Depth Range
+    ("view.depthMap", "Depth Map", None, "View>Mask Overlay"),
     // Shift+O in the Masking panel (elsewhere it cycles the crop overlay)
     ("view.maskOverlayMode", "Cycle Mask Overlay Mode", None, "View>Mask Overlay"),
     ("view.maskOverlayColor", "Cycle Mask Overlay Color", None, "View>Mask Overlay"),

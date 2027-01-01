@@ -130,3 +130,38 @@ fn range_controls_change_the_range_in_one_undo_step_and_showing_one_rewrites_not
         assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some(name)), "{name}");
     }
 }
+
+#[test]
+fn the_eyedropper_takes_the_depth_from_the_photo_and_the_map_can_be_viewed() {
+    let Some(mut h) = masking() else { return };
+    without_a_map(&mut h, 0.0, 1.0, 0.1);
+    assert!(!shown(&h, "button:depthPick0"), "nothing to pick without a map");
+    assert!(h.request("engine.execute", json!({"command": "view.depthMap", "params": {"show": true}}), T)["ok"] != true);
+    let id = h.app.session.active().unwrap();
+    let mut d = develop(&h);
+    d.depth_map = Some(SegMask::from_depth(16, &(0..256).map(|i| (i % 16) as f32 / 16.0).collect::<Vec<_>>()));
+    h.app.session.set_develop(id, d, "Analyze Depth").unwrap();
+    h.step();
+    h.step();
+
+    let view = |h: &Headless| crate::panels::detail::view_overlay(&h.app, &develop(h));
+    request(&mut h, "ui.clickWidget", json!({"id": "check:depthMap0"}));
+    h.step();
+    assert_eq!(view(&h), lightcraft_pipeline::Overlay::DepthMap);
+    request(&mut h, "ui.clickWidget", json!({"id": "check:depthMap0"}));
+    h.step();
+    assert_ne!(view(&h), lightcraft_pipeline::Overlay::DepthMap);
+
+    request(&mut h, "ui.clickWidget", json!({"id": "button:depthPick0"}));
+    h.step();
+    assert_eq!(h.app.ui.tool, "depthRange");
+    let before = range(&h);
+    request(&mut h, "ui.dragWidget", json!({"id": "canvas:image", "fx": 0.4, "fy": 0.5, "dx": 60.0, "dy": 40.0, "steps": 4}));
+    h.step();
+    let area = range(&h);
+    assert!(area.0 > before.0 && area.1 < before.1, "{area:?}");
+    assert_eq!(h.app.ui.tool, "depthRange", "another pick can follow");
+    exec(&mut h, "mask.delete", json!({}));
+    h.step();
+    assert!(h.app.ui.tool.is_empty(), "the eyedropper goes with its range");
+}

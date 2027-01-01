@@ -2034,6 +2034,15 @@ fn overlays_match() {
         let req = RenderRequest { overlay: Overlay::Mask { id, view, color: [230, 30, 40], opacity: 50 }, ..RenderRequest::fit(640, 640) };
         check(&format!("mask {id} overlay {}", view.name()), &src, &raw, &s, &req);
     }
+    // The depth map, which only a depth range (here a hidden mask's) has a render load.
+    let depths: Vec<f32> = (0..1024).map(|i| (i % 32) as f32 / 31.0).collect();
+    s.depth_map = Some(lightcraft_develop::SegMask::from_depth(32, &depths));
+    s.masks[2].components[0].shape = MaskShape::DepthRange { lo: 0.0, hi: 0.5, feather: 0.1 };
+    let req = RenderRequest { overlay: Overlay::DepthMap, ..RenderRequest::fit(640, 640) };
+    check("depth map", &src, &raw, &s, &req);
+    let map = render(&src, &raw, &s, &req).image;
+    let grey = |x: usize| map.data[map.height / 2 * map.width + x][0];
+    assert!(grey(4) > 200 && grey(map.width - 5) < 50, "near is light, far is dark");
     // Alt-drag previews: clipping and greyscale on the finished image; the sharpening views from
     // each renderer's own detail planes (with sharpening on, and off: no texture plane then).
     let mut s = DevelopSettings::default();

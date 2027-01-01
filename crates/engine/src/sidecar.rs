@@ -3107,6 +3107,20 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_depth_map_in_a_sidecar_keeps_the_photos_own() {
+        let mut target = photo();
+        let map = lightcraft_develop::SegMask::from_depth(4, &[0.5; 16]);
+        Arc::make_mut(&mut target.develop).depth_map = Some(map.clone());
+        let mut edited = target.clone();
+        let develop = Arc::make_mut(&mut edited.develop);
+        develop.light.exposure = 1.5;
+        develop.depth_map = Some(lightcraft_develop::SegMask { side: 2, data: "!".into(), rect: None, grid: None });
+        let read = parse_sidecar(&sidecar_packet(&edited, &lightcraft_catalog::Catalog::new()), crate::crs::Target::Rendered).unwrap();
+        assert!(merge_into(&mut target, &read, &[], "now").develop);
+        assert_eq!((target.develop.light.exposure, target.develop.depth_map.as_ref()), (1.5, Some(&map)));
+    }
+
+    #[test]
     fn packet_roundtrip_restores_everything() {
         let p = photo();
         let x = sidecar_packet(&p, &lightcraft_catalog::Catalog::new());

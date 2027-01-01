@@ -177,7 +177,7 @@ pub enum Gesture {
     Eye {
         a: Point,
     },
-    /// Colour Range eyedropper: a rectangle being dragged from corner `a` (normalized) over `photo`,
+    /// Colour Range or Depth Range eyedropper: a rectangle being dragged from corner `a` (normalized) over `photo`,
     /// for the selected mask `mask`.
     ColorArea {
         photo: PhotoId,
@@ -2127,6 +2127,9 @@ pub(crate) fn view_overlay(app: &LightcraftApp, d: &DevelopSettings) -> lightcra
     }
     // a slider at work: the effect shows, not the overlay (it returns afterwards)
     let shown = !adjusting(app) && !app.mask_effects_hidden();
+    if shown && app.ui.depth_map && crate::panels::masking::depth_map_viewable(app) {
+        return Overlay::DepthMap;
+    }
     // Show every visible mask's region at once (Ctrl+Shift+O / Cmd+Shift+O), ahead of the selected-mask overlay
     // so the shortcut is not shadowed by the single-mask overlay.
     if shown && app.ui.right == RightPanel::Masking && app.ui.mask_overlay_all && all_masks_showable(d, app.session.segmenter.busy()) {
@@ -2180,7 +2183,7 @@ fn general_cursor(app: &LightcraftApp, ui: &egui::Ui, resp: &egui::Response, img
         return;
     }
     let cursor = match app.ui.tool.as_str() {
-        tool if point_pick::is_picker(tool) || tool == "colorRange" => egui::CursorIcon::Crosshair,
+        tool if point_pick::is_picker(tool) || matches!(tool, "colorRange" | "depthRange") => egui::CursorIcon::Crosshair,
         tool if tool.starts_with("tat:") => egui::CursorIcon::ResizeVertical,
         _ if img.width() > canvas.width() + 1.0 || img.height() > canvas.height() + 1.0 => {
             if resp.dragged() {
@@ -2261,7 +2264,7 @@ fn general_interaction(
         targeted_drag(app, resp, map, placement, &target);
         return;
     }
-    if app.ui.tool == "colorRange" {
+    if matches!(app.ui.tool.as_str(), "colorRange" | "depthRange") {
         color_range_pick(app, ui, resp, map, canvas);
         return;
     }

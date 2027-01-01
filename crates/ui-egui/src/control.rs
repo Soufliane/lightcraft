@@ -869,7 +869,11 @@ pub fn handle(app: &mut LightcraftApp, ctx: &egui::Context, req: &ControlRequest
                     u.mask_create_open = app.ui.mask_create_open;
                     // (an eyedropper armed by this request samples the mask's first Color Range, not an earlier pick's; one
                     // that another panel has put away keeps its target through a request that doesn't arm it)
-                    u.color_range_target = app.ui.color_range_target.clone().filter(|_| app.ui.tool == "colorRange" || u.tool != "colorRange");
+                    u.color_range_target = app
+                        .ui
+                        .color_range_target
+                        .clone()
+                        .filter(|_| app.ui.tool == u.tool || !matches!(u.tool.as_str(), "colorRange" | "depthRange"));
                     if app.ui.tool == "gradingPicker" {
                         u.grading_pick_target = app.ui.grading_pick_target;
                     }

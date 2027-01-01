@@ -415,10 +415,15 @@ In **Masking**, choose **Depth** (or **Depth Range** under Add, Subtract or Inte
 2. The photo is analyzed once (**Analyzing depth…**, also in the activity list), then the mask appears.
 3. **Near** and **Far** set the nearest and farthest depth selected (0 is nearest, 100 farthest),
    by slider or by dragging the two handles of the bar; **Smoothness** softens both ends.
+4. Or take the range from the photo: **Pick**, then click something to select what is that far away, or
+   drag over an area to take its depths (without the outermost twentieth at either end). A range
+   taken this way is at least 10 wide; Smoothness stays as it is.
+5. **View Depth Map** (also in View ▸ Mask Overlay) shows the map in place of the mask overlay: near is
+   light, far is dark.
 
 A Depth Range that was pasted, synced, imported or applied by a preset says that the photo has no
-depth map yet: **Analyze Depth** makes one. **Analyze Again** makes it anew. There is no view of
-the depth map itself; the mask overlay shows what the range selects.
+depth map yet: **Analyze Depth** makes one. **Analyze Again** makes it anew. Picking and
+the map view need that map.
 
 - **The model is optional** and not part of LightCraft: a 99 MB `model.safetensors`, published
   under the **Apache License 2.0** (<https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf>).
@@ -438,6 +443,8 @@ the depth map itself; the mask overlay shows what the range selects.
 | `depth.analyze` | `{photo?, force?}` | estimate and keep the map, one undo step (nothing when there is one, unless `force`) → `{analyzed, photo}` |
 | `mask.add` | `{kind: "depthRange", lo?, hi?, feather?, name?}` | 0..1, 0 nearest (default 0, 0.5, 0.1; `lo` ≤ `hi`); without a map the photo is analyzed first, map and mask in one undo step |
 | `mask.addComponent` | `{op: add\|subtract\|intersect, kind: "depthRange", lo?, hi?, feather?}` | the same as a component |
+| `mask.sampleDepth` | `{x, y, x2?, y2?, id?, component?}` | the range at a point of the photo (normalized, like `mask.sampleColor`) or over the rectangle to `x2`, `y2`, one undo step → `{lo, hi}`; fails without a depth map |
+| `view.depthMap` | `{show?}` | desktop app: show or hide the depth map for the selected mask with a Depth Range |
 | `depth.model.status` | `{}` | `{available, installed, dir, busy, analyzing, sizeBytes, license, licenseUrl, mirrors, download}` |
 | `depth.model.download` | `{acknowledged: true}` | start the download in the background → `{started, installed, downloading}` |
 | `depth.model.cancel` | `{}` | stop it (it resumes next time) → `{cancelled}` |

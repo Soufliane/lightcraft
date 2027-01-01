@@ -1588,6 +1588,14 @@ fn ui_commands_5(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Val
             app.ui.mask_overlay_all = !app.ui.mask_overlay_all;
             Ok(json!({"maskOverlayAll": app.ui.mask_overlay_all}))
         }
+        "view.depthMap" => {
+            let show = p.get("show").and_then(Value::as_bool).unwrap_or(!app.ui.depth_map);
+            if show && !crate::panels::masking::depth_map_viewable(app) {
+                return Some(Err("view.depthMap: select a mask with a depth range on a photo with a depth map, in Masking".into()));
+            }
+            app.ui.depth_map = show;
+            Ok(json!({"depthMap": show}))
+        }
         "view.maskOverlayMode" => {
             use lightcraft_engine::pipeline::MaskView;
             let cur = MaskView::parse(&app.ui.mask_overlay_mode).unwrap_or_default();

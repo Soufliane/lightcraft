@@ -99,7 +99,7 @@ fn history_steps_share_one_depth_map() {
         s.light.exposure = f64::from(i) * 0.1;
         let settings = Arc::new(s);
         c.apply(Op::SetDevelop { id, settings: settings.clone(), label: "Exposure".into(), edited: None }).unwrap();
-        c.apply(Op::PushHistory { id, step: HistoryStep { label: "Exposure".into(), settings, start: false } }).unwrap();
+        c.apply(Op::PushHistory { id, step: HistoryStep { label: "Exposure".into(), settings, start: false, control: None } }).unwrap();
     }
     let m = MemStore::new();
     let (mut j, _, _) = open(&m);

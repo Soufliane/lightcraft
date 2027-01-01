@@ -31,12 +31,14 @@ fn camera_interpretation(p: &Photo, settings: &DevelopSettings) -> u64 {
     }
 }
 
-/// Preserve pre-fix renders unless a visible depth-range component used to invert empty alpha.
+/// Preserve pre-fix renders unless a depth-range component that a render reads (of a visible mask, or of the one Lens
+/// Blur keeps in focus) used to invert empty alpha.
 fn salt_depth_range(k: &mut Hasher128, settings: &DevelopSettings) {
+    let focus = settings.lens_blur.focus_mask.filter(|_| lightcraft_pipeline::lens_blur::active(settings));
     if settings
         .masks
         .iter()
-        .filter(|m| m.visible)
+        .filter(|m| m.visible || focus == Some(m.id))
         .any(|m| m.components.iter().enumerate().any(|(i, c)| c.invert && !lightcraft_pipeline::masks::component_inverts(c, i == 0, false)))
     {
         k.str("depth-range-inversion");
@@ -696,7 +698,7 @@ impl crate::Session {
         );
         let ppl = frame.px_per_long(full_w);
         let clipped = window.clamped(full_w, full_h);
-        if (clipped.w < full_w || clipped.h < full_h) && lightcraft_pipeline::masks::depth_reads_context(&job.settings, &frame, full_w, full_h) {
+        if (clipped.w < full_w || clipped.h < full_h) && lightcraft_pipeline::masks::depth_reads_context(&job.settings, &frame, full_w) {
             return None;
         }
         lightcraft_pipeline::spots::window_for_reads_checked(&job.settings, &frame, full_w, full_h, ppl, clipped)?;
