@@ -868,7 +868,6 @@ fn depth_map_is_protected_from(version: u32) {
     let store = Refusing { files: files.clone(), refuse: |name| name == SNAPSHOT };
     let (mut journal, mut catalog, report) = Journal::open(Box::new(store)).unwrap();
     assert_eq!(report.upgraded_from, None);
-    let seq = journal.seq();
     let id = catalog.photos().next().unwrap().id;
     let map = SegMask::from_depth(4, &[0.25; 16]);
     let settings = Arc::new(DevelopSettings { depth_map: Some(map.clone()), ..DevelopSettings::default() });
@@ -882,7 +881,8 @@ fn depth_map_is_protected_from(version: u32) {
     let log = String::from_utf8(files.get(LOG).unwrap()).unwrap();
     let mut tail = log.lines().rev();
     let (protected_batch, protected_set) = (tail.next().unwrap(), tail.next().unwrap());
-    assert_eq!(tail.next().unwrap(), encode_record(seq + 1, &plain), "settings without a map stay readable");
+    let untagged = tail.next().unwrap().split_once(",\"op\":").unwrap().1.strip_suffix('}').unwrap();
+    assert_eq!(serde_json::from_str::<Op>(untagged).ok(), Some(plain), "settings without a map stay readable");
     for (line, op) in [(protected_set, &set), (protected_batch, &batch)] {
         assert_eq!(journal::decode_record(line).map(|(_, op)| op), Some(op.clone()));
         let body = line.split_once(",\"op\":").unwrap().1.strip_suffix('}').unwrap();

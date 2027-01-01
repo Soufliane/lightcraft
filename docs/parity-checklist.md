@@ -46,7 +46,7 @@ every PR would edit and conflict on. A row marked ✅ that is wrong or incomplet
 | H. Crop & rotate (CROP) | 10 | 1 | 0 | 1 | 8/8 (100%) | 2/3 (67%) |
 | I. Remove / healing (REM) | 9 | 1 | 2 | 2 | 4/4 (100%) | 2/3 (67%) |
 | J. Red eye (EYE) | 2 | 0 | 0 | 0 | — | 1/1 (100%) |
-| K. Masking (MASK) | 15 | 7 | 4 | 0 | 7/8 (88%) | 7/8 (88%) |
+| K. Masking (MASK) | 15 | 8 | 3 | 0 | 7/8 (88%) | 7/8 (88%) |
 | L. Presets (PRE) | 6 | 0 | 1 | 1 | 2/2 (100%) | 2/2 (100%) |
 | M. Versions & history (VER) | 5 | 0 | 0 | 0 | 1/1 (100%) | 3/3 (100%) |
 | N. Copy / paste / sync (SYNC) | 5 | 0 | 0 | 0 | 3/3 (100%) | 1/1 (100%) |
@@ -63,9 +63,9 @@ every PR would edit and conflict on. A row marked ✅ that is wrong or incomplet
 | Y. Menus | 89 | 2 | 3 | 8 | 46/47 (98%) | 23/23 (100%) |
 | Z. Keyboard shortcuts (desktop) | 76 | 6 | 2 | 1 | 49/52 (94%) | 24/26 (92%) |
 | Lightroom Classic extras | 45 | 26 | 17 | 8 | — | 24/27 (89%) |
-| **Total** | 427 | 82 | 48 | 35 | 190/203 (94%) | 147/164 (90%) |
+| **Total** | 427 | 83 | 47 | 35 | 190/203 (94%) | 147/164 (90%) |
 
-Weighted completion (✅ = 1, 🟡 = ½, 🚫 left out): **84.0%** of 557 in-scope rows — P0 96.8% of 203 · P1 93.9% of 164 · P2 61.6% of 189.
+Weighted completion (✅ = 1, 🟡 = ½, 🚫 left out): **84.1%** of 557 in-scope rows — P0 96.8% of 203 · P1 93.9% of 164 · P2 61.9% of 189.
 
 Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md), computed from the `cmd:` references): **201 yes**, 0 no (window 0, os 0, engine-gap 0), 0 partial, 391 unknown of 592 rows.
 <!-- /parity:summary -->
