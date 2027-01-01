@@ -857,7 +857,15 @@ pub(crate) fn shape_alpha_with(
                     // (blank canvas has no depth: the filter sees the photo's edge carried on there, and it stays blank)
                     let blank: Vec<bool> = out.data.iter().map(|v| !v.is_finite()).collect();
                     pad_blank(&mut out);
+                    let (near, far) = depth_bounds(&out, cell);
                     guided_cross_fast(log_l, &mut out, (SEG_WINDOW * cell) as f32, SEG_EPS, |_| 1.0);
+                    let (kx, ky) = (near.width as f32 / w as f32, near.height as f32 / h as f32);
+                    for_rows(&mut out.data, w, |y, row| {
+                        for (x, v) in row.iter_mut().enumerate() {
+                            let (fx, fy) = ((x as f32 + 0.5) * kx, (y as f32 + 0.5) * ky);
+                            *v = v.max(bilinear(&near, fx, fy)).min(bilinear(&far, fx, fy));
+                        }
+                    });
                     out.data.iter_mut().zip(&blank).filter(|(_, b)| **b).for_each(|(v, _)| *v = f32::NAN);
                 }
                 // (bounded, so a hostile value can't turn the transitions into NaN)
@@ -975,6 +983,16 @@ fn smooth_plane(p: &mut Plane, sigma: f32) {
 /// Output pixels per cell of the depth map `depth`, along the photo's long edge.
 fn depth_cell_px(depth: &Plane, frame: &Frame, w: usize) -> f64 {
     frame.px_per_long(w) / depth.width.max(1) as f64
+}
+
+/// The nearest and the farthest depth within two map cells (of `cell` pixels) of each place, on planes reduced to about
+/// a pixel a cell. Where depth jumps beside a contrasted texture, the guided filter goes past both sides of the jump.
+fn depth_bounds(depths: &Plane, cell: f64) -> (Plane, Plane) {
+    use lightcraft_raster::morph::{max_filter, min_filter};
+    use lightcraft_raster::resample::{Filter, resize};
+    let step = cell.max(1.0) as usize;
+    let small = resize(depths, depths.width.div_ceil(step).max(1), depths.height.div_ceil(step).max(1), Filter::Box);
+    (min_filter(&small, 2), max_filter(&small, 2))
 }
 
 /// Depth ranges that need a full image guide for loupe rendering. A hidden mask counts: a mask overlay, the depth map

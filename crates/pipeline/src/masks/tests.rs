@@ -1296,6 +1296,31 @@ fn blank_corners_leave_the_edges_of_a_depth_range_snapped_to_the_photo() {
     assert!(snapped.data.iter().all(|v| v.is_finite()) && snapped.get(0, 0) == 0.0 && snapped.get(0, h - 1) == 0.0);
 }
 
+/// A dark strand against a bright, much nearer post keeps its own depth: the filter must not carry it past the
+/// background's and leave a hole in the mask.
+#[test]
+fn a_dark_detail_beside_a_depth_jump_stays_in_the_range() {
+    let (w, h) = (128, 128);
+    let mut s = depth_settings(false);
+    let jump: Vec<f32> = (0..256).map(|i| if i % 16 < 8 { 0.5 } else { 0.0 }).collect();
+    s.depth_map = Some(SegMask::from_depth(16, &jump));
+    s.masks[0].components[0].shape = MaskShape::DepthRange { lo: 0.4, hi: 0.55, feather: 0.02 };
+    let guide = Plane::from_fn(w, h, |x, _| {
+        if x >= w / 2 {
+            2.0
+        } else if (52..56).contains(&x) {
+            -4.0
+        } else {
+            0.0
+        }
+    });
+    let mattes = with_depth(None, &s);
+    let alpha = evaluate_one(&s.masks[0], &frame(w, h), w, h, &Rgb32f::new(w, h), &guide, 0.0, mattes.as_deref());
+    let row: Vec<f32> = (0..56).map(|x| alpha.get(x, h / 2)).collect();
+    assert!(row.iter().all(|a| *a > 0.9), "{row:?}");
+    assert!(alpha.get(w - 20, h / 2) < 0.01, "the post is left out");
+}
+
 #[test]
 fn padding_fills_blank_ends_and_rows_from_the_nearest_value() {
     let n = f32::NAN;
